@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Món Quà Kỳ Diệu</title>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #000; font-family: 'Segoe UI', sans-serif; }
+        canvas { position: absolute; top: 0; left: 0; pointer-events: none; }
+        
+        /* --- GIAO DIỆN EDITOR --- */
+        #editor-container { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #fff; color: #333; z-index: 2000; overflow-y: auto; padding: 20px; box-sizing: border-box; }
+        .editor-box { max-width: 600px; margin: 0 auto; background: #fff; padding: 25px; border-radius: 15px; box-shadow: 0 5px 20px rgba(0,0,0,0.2); }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; font-weight: bold; margin-bottom: 5px; color: #ff4d6d; }
+        .form-group input, .form-group textarea { width: 100%; padding: 12px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; font-size: 14px; }
+        .btn-save { width: 100%; padding: 15px; background: #ff4d6d; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 16px; }
+
+        /* --- GIAO DIỆN CHÍNH --- */
+        #main-ui { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; position: relative; z-index: 10; }
+        
+        /* Lá thư ban đầu */
+        #initial-letter { font-size: 100px; cursor: pointer; animation: float 2s infinite ease-in-out; text-shadow: 0 0 20px rgba(255,255,255,0.5); }
+        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-20px); } }
+        
+        /* Hiệu ứng rơi */
+        .falling-item { position: absolute; color: #ffd700; font-weight: bold; font-size: 24px; text-shadow: 0 0 10px gold; pointer-events: none; }
+        .falling-img { position: absolute; width: 60px; height: 60px; border-radius: 50%; object-fit: cover; border: 2px solid #fff; box-shadow: 0 0 15px rgba(255,255,255,0.5); pointer-events: none; }
+
+        /* Thư khổng lồ */
+        #huge-letter { display: none; font-size: 180px; cursor: pointer; position: absolute; bottom: -300px; transition: 2s cubic-bezier(0.175, 0.885, 0.32, 1.275); z-index: 50; }
+        #huge-letter.show { bottom: 30%; transform: scale(1.1); }
+
+        /* Khung lời chúc đánh máy */
+        #typing-box { display: none; position: absolute; width: 85%; max-width: 500px; background: rgba(255,255,255,0.95); padding: 30px; border-radius: 20px; color: #333; z-index: 100; box-shadow: 0 0 40px rgba(255,255,255,0.3); text-align: left; }
+        #typewriter { font-size: 18px; line-height: 1.6; min-height: 50px; border-right: 2px solid #ff4d6d; }
+    </style>
+</head>
+<body>
+
+    <audio id="bgMusic" loop></audio>
+    <canvas id="canvas-stars"></canvas>
+    <canvas id="canvas-particles"></canvas>
+
+    <div id="editor-container">
+        <div class="editor-box">
+            <h2 style="text-align:center; color:#ff4d6d;">⚙️ Cấu Hình Thiệp</h2>
+            <form id="editor-form">
+                <div class="form-group"><label>Tên người nhận (cách nhau bằng dấu phẩy):</label><input type="text" id="names" placeholder="An, Bình, Chi..." required></div>
+                <div class="form-group"><label>Link ảnh rơi (cách nhau bằng dấu phẩy):</label><textarea id="images" placeholder="https://link-anh-1.jpg, ..."></textarea></div>
+                <div class="form-group"><label>Nội dung lời chúc (đánh máy):</label><textarea id="wish" placeholder="Chúc bạn một ngày..."></textarea></div>
+                <div class="form-group"><label>Chữ tụ lại cuối cùng (viết hoa, ngắn gọn):</label><input type="text" id="pText" maxlength="15" placeholder="I LOVE YOU"></div>
+                <div class="form-group"><label>Link nhạc mp3:</label><input type="text" id="music" placeholder="Link nhạc trực tiếp .mp3"></div>
+                <button type="submit" class="btn-save">TẠO LINK THIỆP</button>
+            </form>
+            <div id="result-area" style="margin-top:20px; display:none; text-align:center;">
+                <p>Link của bạn (Copy & Gửi):</p>
+                <input type="text" id="final-link" readonly style="background:#eee; width:100%; border:1px solid #ccc; padding:10px;">
+            </div>
+        </div>
+    </div>
+
+    <div id="main-ui">
+        <div id="initial-letter" onclick="startFlow()">✉️</div>
+        <div id="huge-letter" onclick="startTyping()">📩</div>
+        <div id="typing-box">
+            <div id="typewriter"></div>
+        </div>
+    </div>
+
+    <script>
+        // 1. DỮ LIỆU & CẤU HÌNH
+        const params = new URLSearchParams(window.location.search);
+        const isEdit = params.get('edit') === 'true';
+        const config = {
+            n: params.get('n') || "Bạn Thân, Gia Đình, Mọi Người",
+            i: params.get('i') || "",
+            w: params.get('w') || "Chúc bạn một ngày tràn đầy niềm vui, hạnh phúc và gặp nhiều may mắn trong cuộc sống! Bạn là người tuyệt vời nhất.",
+            pt: params.get('pt') || "HAPPY FOR YOU",
+            m: params.get('m') || "https://www.bensound.com/bensound-music/bensound-love.mp3"
+        };
+
+        if(isEdit) {
+            document.getElementById('editor-container').style.display = 'block';
+            document.getElementById('names').value = config.n;
+            document.getElementById('images').value = config.i;
+            document.getElementById('wish').value = config.w;
+            document.getElementById('pText').value = config.pt;
+            document.getElementById('music').value = config.m;
+            document.getElementById('editor-form').onsubmit = (e) => {
+                e.preventDefault();
+                const q = `n=${encodeURIComponent(document.getElementById('names').value)}&i=${encodeURIComponent(document.getElementById('images').value)}&w=${encodeURIComponent(document.getElementById('wish').value)}&pt=${encodeURIComponent(document.getElementById('pText').value)}&m=${encodeURIComponent(document.getElementById('music').value)}`;
+                document.getElementById('final-link').value = window.location.origin + window.location.pathname + "?" + q;
+                document.getElementById('result-area').style.display = 'block';
+            };
+        }
+
+        // 2. NỀN TRỜI SAO & SAO BĂNG
+        const canvasS = document.getElementById('canvas-stars');
+        const ctxS = canvasS.getContext('2d');
+        let stars = [];
+        function initStars() {
+            canvasS.width = window.innerWidth;
+            canvasS.height = window.innerHeight;
+            for(let i=0; i<150; i++) stars.push({x: Math.random()*canvasS.width, y: Math.random()*canvasS.height, r: Math.random()*1.5, o: Math.random()});
+        }
+        function drawStars() {
+            ctxS.clearRect(0,0,canvasS.width, canvasS.height);
+            ctxS.fillStyle = "white";
+            stars.forEach(s => {
+                ctxS.globalAlpha = Math.abs(Math.sin(Date.now()*0.001 + s.o*10));
+                ctxS.beginPath(); ctxS.arc(s.x, s.y, s.r, 0, Math.PI*2); ctxS.fill();
+            });
+            if(Math.random() < 0.01) drawShootingStar();
+            requestAnimationFrame(drawStars);
+        }
+        function drawShootingStar() {
+            let x = Math.random()*canvasS.width, y = 0;
+            let interval = setInterval(() => {
+                ctxS.strokeStyle = "rgba(255,255,255,0.5)";
+                ctxS.lineWidth = 2;
+                ctxS.beginPath(); ctxS.moveTo(x,y); ctxS.lineTo(x-50, y+50); ctxS.stroke();
+                x -= 10; y += 10;
+                if(y > canvasS.height) clearInterval(interval);
+            }, 20);
+        }
+
+        // 3. HIỆU ỨNG HẠT TỤ CHỮ (PARTICLE TEXT)
+        const canvasP = document.getElementById('canvas-particles');
+        const ctxP = canvasP.getContext('2d');
+        let particles = [];
+        function initParticleText(text) {
+            canvasP.width = window.innerWidth;
+            canvasP.height = window.innerHeight;
+            ctxP.fillStyle = "white";
+            ctxP.font = "bold 70px Arial";
+            ctxS.textAlign = "center";
+            ctxP.fillText(text, canvasP.width/2 - (text.length*20), canvasP.height/2);
+            const data = ctxP.getImageData(0,0,canvasP.width, canvasP.height).data;
+            ctxP.clearRect(0,0,canvasP.width, canvasP.height);
+            particles = [];
+            for(let y=0; y<canvasP.height; y+=4) {
+                for(let x=0; x<canvasP.width; x+=4) {
+                    if(data[(y*canvasP.width + x)*4 + 3] > 128) {
+                        particles.push({x: Math.random()*canvasP.width, y: Math.random()*canvasP.height, tx: x, ty: y, c: `hsl(${Math.random()*360}, 100%, 70%)`});
+                    }
+                }
+            }
+        }
+        function animateParticles() {
+            ctxP.clearRect(0,0,canvasP.width, canvasP.height);
+            particles.forEach(p => {
+                p.x += (p.tx - p.x) * 0.06;
+                p.y += (p.ty - p.y) * 0.06;
+                ctxP.fillStyle = p.c;
+                ctxP.beginPath(); ctxP.arc(p.x, p.y, 1.5, 0, Math.PI*2); ctxP.fill();
+            });
+            requestAnimationFrame(animateParticles);
+        }
+
+        // 4. LUỒNG CHÍNH (FLOW)
+        function startFlow() {
+            document.getElementById('bgMusic').src = config.m;
+            document.getElementById('bgMusic').play();
+            document.getElementById('initial-letter').style.display = 'none';
+            initStars(); drawStars();
+            
+            const items = [...config.n.split(',').map(v=>({t:'n', v})), ...config.i.split(',').filter(v=>v).map(v=>({t:'i', v}))];
+            let count = 0;
+            let interval = setInterval(() => {
+                if(count >= items.length) {
+                    clearInterval(interval);
+                    setTimeout(() => {
+                        let h = document.getElementById('huge-letter');
+                        h.style.display = 'block'; setTimeout(()=>h.classList.add('show'), 100);
+                    }, 3000);
+                    return;
+                }
+                let it = items[count++];
+                let el = document.createElement(it.t==='n'?'div':'img');
+                el.className = it.t==='n'?'falling-item':'falling-img';
+                if(it.t==='n') el.innerText = it.v; else el.src = it.v;
+                el.style.left = Math.random()*80+10+'%';
+                document.body.appendChild(el);
+                el.animate([{top:'-100px', transform:'rotate(0deg)'}, {top:'110vh', transform:`rotate(${Math.random()*360}deg)`}], {duration: 6000, easing:'linear'}).onfinish = () => el.remove();
+            }, 1000);
+        }
+
+        function startTyping() {
+            document.getElementById('huge-letter').style.display = 'none';
+            document.getElementById('typing-box').style.display = 'block';
+            let i = 0;
+            let interval = setInterval(() => {
+                document.getElementById('typewriter').innerText = config.w.substring(0, i++);
+                if(i > config.w.length) {
+                    clearInterval(interval);
+                    document.getElementById('typewriter').style.border = 'none';
+                    setTimeout(() => {
+                        document.getElementById('typing-box').style.display = 'none';
+                        initParticleText(config.pt);
+                        animateParticles();
+                    }, 3000);
+                }
+            }, 70);
+        }
+    </script>
+</body>
+</html>
